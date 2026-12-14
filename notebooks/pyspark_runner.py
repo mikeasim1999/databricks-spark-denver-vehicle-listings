@@ -335,7 +335,7 @@ def pull_data_quality_checks(source):
         logger.error(f"Failed to load data quality checks for {source}: {e}")
         raise
 
-data_quality_checks_df = pull_data_quality_checks(DATA_SOURCE).cache()
+data_quality_checks_df = pull_data_quality_checks(DATA_SOURCE)
 
 def build_dq_rules(table_name):
     """Auto PK NOT-NULL + UNIQUE from `keys`, plus active rules from data_quality_checks."""
@@ -363,8 +363,7 @@ def build_dq_rules(table_name):
 # === DQ SQL GUARD: a rule must be a single read-only SELECT/WITH over {model} ===
 DQ_COMMENTS = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
 DQ_LITERALS = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`[^`]*`")
-DQ_WRITE_WORDS = re.compile(
-    r"\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|OPTIMIZE|VACUUM|RESTORE)\b", re.IGNORECASE)
+DQ_WRITE_WORDS = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|OPTIMIZE|VACUUM|RESTORE)\b", re.IGNORECASE)
 
 def validate_dq_sql(table, rule_name, sql):
     code = DQ_LITERALS.sub("x", DQ_COMMENTS.sub(" ", sql or ""))
@@ -691,7 +690,7 @@ def execute_query_and_write(table_name, run_id):
     finally:
         if "df" in locals() and df is not None:
             try:
-                df.unpersist()  # avoids df.is_cached
+                df.unpersist()
             except Exception:
                 pass
         result.setdefault("duration", duration)
@@ -764,7 +763,6 @@ def run_all_queries(parallel: bool = True):
                 optimize_table(tbl, res)
 
     update_watermarks(results, run_id)
-    data_quality_checks_df.unpersist()
     return results, run_id
 
 run_start_time = datetime.now()

@@ -517,7 +517,7 @@ def execute_query_and_write(table_name, run_id):
         if raw_sql is None:
             raise ValueError(f"SQL file not found for {table_name}")
 
-        # --- Decide the effective load mode -------------------------------------------------
+        # Decide the effective load mode
         effective_init_load = init_load or table_name in full_load_tables
 
         if not effective_init_load and table_name not in statement_tables:
@@ -531,7 +531,7 @@ def execute_query_and_write(table_name, run_id):
                 effective_init_load = True
             logger.info(f"{table_name} effective mode = {'FULL LOAD' if effective_init_load else 'INCREMENTAL'}")
 
-        # --- Pick which part of the SQL file to run -----------------------------------------
+        # Pick which part of the SQL file to run
         if table_name in statement_tables:
             sql_query = raw_sql.strip()
             logger.info(f"{table_name} STATEMENT mode: running SQL file as-is")
@@ -555,7 +555,7 @@ def execute_query_and_write(table_name, run_id):
             watermark=watermark,
         )
 
-        # --- STATEMENT tables: run the SQL as a MERGE/DELETE and capture metrics -------------
+        # STATEMENT tables: run the SQL as a MERGE/DELETE and capture metrics
         if table_name in statement_tables:
             write_start = datetime.now()
             rows = spark.sql(sql_query).collect()
@@ -577,7 +577,7 @@ def execute_query_and_write(table_name, run_id):
                         f"updated={result['num_updated']:,} deleted={result['num_deleted']:,}")
             return result
 
-        # --- Read ---------------------------------------------------------------------------
+        # Read
         read_start = datetime.now()
         df = spark.sql(sql_query).cache()
         has_data = bool(df.take(1))
@@ -595,13 +595,13 @@ def execute_query_and_write(table_name, run_id):
             })
             return result
 
-        # --- Data quality -------------------------------------------------------------------
+        # Data quality
         if table_name in dq_exempt_tables:
             logger.info(f"{table_name} is DQ exempt, skipping all checks")
         else:
             result["dq_warnings"] = run_data_quality_checks(df, build_dq_rules(table_name), table_name, run_id)
 
-        # --- Write --------------------------------------------------------------------------
+        # Write
         pk = keys.get(table_name, [])
         has_pk = len(pk) > 0
         write_start = datetime.now()
@@ -653,6 +653,7 @@ def execute_query_and_write(table_name, run_id):
         write_duration = (datetime.now() - write_start).total_seconds()
         result["new_watermark"] = calc_new_watermark(table_name)
 
+        # Apply Clustering
         clustering_warning = None
         if table_name in cluster_tables:
             try:
@@ -690,7 +691,7 @@ def execute_query_and_write(table_name, run_id):
     finally:
         if "df" in locals() and df is not None:
             try:
-                df.unpersist()  # idempotent; avoids df.is_cached, which is unreliable on Spark Connect
+                df.unpersist()  # avoids df.is_cached
             except Exception:
                 pass
         result.setdefault("duration", duration)
@@ -811,10 +812,6 @@ display(summary_df)
 
 # MAGIC %md
 # MAGIC ## Clean exit for the orchestrator
-# MAGIC
-# MAGIC A failed **query** does not fail the notebook — it is caught, logged, and reported here.
-# MAGIC The notebook only fails if the engine itself (logging/watermark tables, config) breaks.
-# MAGIC This keeps one bad query out of ten from failing/retrying the whole job.
 
 # COMMAND ----------
 

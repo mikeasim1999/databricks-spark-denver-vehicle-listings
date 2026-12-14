@@ -254,7 +254,7 @@ def ensure_watermark_table():
                 table_name STRING, 
                 watermark_column STRING, 
                 watermark_value TIMESTAMP,
-                run_id STRING, 
+                run_id STRING,
                 updated_at TIMESTAMP
             ) USING DELTA
         """)
@@ -273,18 +273,25 @@ def get_watermarks() -> dict:
         logger.warning(f"Could not load watermarks; tables that need one will be forced to full load: {msg}")
         return {}
 
-def calc_new_watermark(target_table: str):
-    """Max modified value in the target after a write, or None if no modified column / empty / error."""
+def calc_new_watermark(table_name: str):
+    """
+    Max modified value in the target after a write, or None if no modified column / empty / error.
+    Stores the bare table_name as the key (so get_watermarks can find it) but queries the fully-qualified target table.
+    """
+    target_table = f"{CATALOG}.{TARGET_SCHEMA}.{table_name}"
+
     try:
         wm_col = find_modified_col(target_table, modified_cols)
         if wm_col is None:
+            logger.info(f"{table_name}: no modified column found and could not calculate watermark, moving on")
             return None
         max_val = spark.sql(f"SELECT max(CAST(`{wm_col}` AS TIMESTAMP)) FROM {target_table}").collect()[0][0]
         if max_val is None:
             return None
-        return {"table_name": target_table, "watermark_column": wm_col, "watermark_value": max_val}
+        return {"table_name": table_name, "watermark_column": wm_col, "watermark_value": max_val}
     except Exception as e:
-        logger.warning(f"{target_table}: could not calculate watermark: {e}")
+        msg = str(e).split("\n", 1)[0]  # first line only — no JVM stacktrace
+        logger.warning(f"{table_name}: could not calculate watermark: {msg}")
         return None
 
 def update_watermarks(results, run_id):

@@ -50,9 +50,6 @@
 
 # MAGIC %md
 # MAGIC ## Imports
-# MAGIC
-# MAGIC No AQE / skew `spark.conf.set(...)` tuning here: Databricks **serverless** manages AQE and
-# MAGIC rejects or ignores most of those confs. Schema evolution is requested per-write instead.
 
 # COMMAND ----------
 
@@ -61,7 +58,7 @@ import glob
 import re
 import uuid
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd
@@ -101,7 +98,7 @@ QUERY_PREFIX = globals().get("QUERY_PREFIX", "")
 INCREMENTAL_DELIMITER = globals().get("INCREMENTAL_DELIMITER", "-- << INCREMENTAL >> --")
 MAX_PARALLEL_JOBS = globals().get("MAX_PARALLEL_JOBS", 4)
 RUN_PARALLEL = globals().get("RUN_PARALLEL", True)
-WATERMARK_DEFAULT = globals().get("WATERMARK_DEFAULT", "1999-01-01 00:00:00")
+WATERMARK_DEFAULT = globals().get("WATERMARK_DEFAULT", (datetime.now() - timedelta(days=incremental_interval)).strftime('%Y-%m-%d %H:%M:%S')) ## default to todays date - specified interval
 full_load_tables = globals().get("full_load_tables", [])
 statement_tables = globals().get("statement_tables", [])
 cluster_tables = globals().get("cluster_tables", [])
@@ -117,12 +114,10 @@ _REQUIRED = [
 _missing = [v for v in _REQUIRED if v not in globals()]
 if _missing:
     raise ValueError(
-        f"CONFIG is incomplete — define these in the container before the %run: {_missing}. "
-        f"See the config contract at the top of this runner."
+        f"CONFIG is incomplete. Define these in the container before the %run: {_missing}. See the config contract at the top of this runner."
     )
 
-logger.info(f"Engine start | Catalog: {CATALOG} | Run ID: {run_id} | "
-            f"Load type: {'INITIAL' if init_load else 'INCREMENTAL'} | incremental_interval={incremental_interval}")
+logger.info(f"Engine start | Catalog: {CATALOG} | Run ID: {run_id} | Load type: {'INITIAL' if init_load else 'INCREMENTAL'} | incremental_interval={incremental_interval}")
 
 # COMMAND ----------
 
@@ -140,9 +135,7 @@ def find_modified_col(table_name, modified_columns):
 
 def load_sql_queries():
     """
-    Read every `<prefix>*.sql` from QUERY_PATH (GitHub-synced Workspace Files) into
-    {table_name: query_text}. Plain Python file IO — reliable on serverless and avoids
-    input_file_name(), which is unsupported on Spark Connect.
+    Read every `<prefix>*.sql` from QUERY_PATH (GitHub-synced Workspace Files) into {table_name: query_text}. Plain Python file IO — reliable on serverless and avoids input_file_name(), which is unsupported on Spark Connect.
     """
     pattern = os.path.join(QUERY_PATH, f"{QUERY_PREFIX}*.sql")
     files = sorted(glob.glob(pattern))
@@ -167,11 +160,22 @@ def ensure_control_log_table():
     try:
         spark.sql(f"""
             CREATE TABLE IF NOT EXISTS {CONTROL_LOG_TABLE} (
-                run_id STRING, table_name STRING, start_time TIMESTAMP, end_time TIMESTAMP,
-                status STRING, effective_mode STRING, incr_interval LONG,
-                source_row_count LONG, target_row_count LONG,
-                num_inserted LONG, num_updated LONG, num_deleted LONG, num_copied LONG,
-                read_duration_seconds DOUBLE, write_duration_seconds DOUBLE, duration_seconds DOUBLE,
+                run_id STRING, 
+                table_name STRING, 
+                start_time TIMESTAMP, 
+                end_time TIMESTAMP,
+                status STRING, 
+                effective_mode STRING, 
+                incr_interval LONG,
+                source_row_count LONG, 
+                target_row_count LONG,
+                num_inserted LONG, 
+                num_updated LONG, 
+                num_deleted LONG, 
+                num_copied LONG,
+                read_duration_seconds DOUBLE, 
+                write_duration_seconds DOUBLE, 
+                duration_seconds DOUBLE,
                 error_message STRING
             ) USING DELTA
             TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')
@@ -181,15 +185,12 @@ def ensure_control_log_table():
         logger.error(f"Failed to create control log table {CONTROL_LOG_TABLE}: {e}")
         raise
 
-def log_run(run_id, table_name, status, effective_mode, incr_interval, start_time,
-            source_row_count=None, target_row_count=None, num_inserted=None, num_updated=None,
-            num_deleted=None, num_copied=None, read_duration=None, write_duration=None,
-            duration=None, error=None):
+def log_run(run_id, table_name, status, effective_mode, incr_interval, start_time, source_row_count=None, target_row_count=None, num_inserted=None, num_updated=None, num_deleted=None, 
+            num_copied=None, read_duration=None, write_duration=None, duration=None, error=None):
     """Append one row to the control table with an explicit schema (no inference surprises)."""
     try:
-        log_row = (run_id, table_name, start_time, datetime.now(), status, effective_mode,
-                   incr_interval, source_row_count, target_row_count, num_inserted, num_updated,
-                   num_deleted, num_copied, read_duration, write_duration, duration, error)
+        log_row = (run_id, table_name, start_time, datetime.now(), status, effective_mode,  incr_interval, source_row_count, target_row_count, num_inserted, num_updated, num_deleted, 
+                    num_copied,  read_duration, write_duration, duration, error)
         schema = StructType([
             StructField("run_id", StringType(), True),
             StructField("table_name", StringType(), True),
@@ -250,8 +251,11 @@ def ensure_watermark_table():
     try:
         spark.sql(f"""
             CREATE TABLE IF NOT EXISTS {WATERMARK_TABLE} (
-                table_name STRING, watermark_column STRING, watermark_value TIMESTAMP,
-                run_id STRING, updated_at TIMESTAMP
+                table_name STRING, 
+                watermark_column STRING, 
+                watermark_value TIMESTAMP,
+                run_id STRING, 
+                updated_at TIMESTAMP
             ) USING DELTA
         """)
         logger.info(f"Watermark table ready: {WATERMARK_TABLE}")
@@ -263,10 +267,9 @@ def get_watermarks() -> dict:
     """Bulk-load all watermarks once per run as {table_name: 'YYYY-MM-DD HH:MM:SS.ffffff'}."""
     try:
         rows = spark.table(WATERMARK_TABLE).select("table_name", "watermark_value").collect()
-        return {r["table_name"]: r["watermark_value"].strftime("%Y-%m-%d %H:%M:%S.%f")
-                for r in rows if r["watermark_value"] is not None}
+        return {r["table_name"]: r["watermark_value"].strftime("%Y-%m-%d %H:%M:%S.%f") for r in rows if r["watermark_value"] is not None}
     except Exception as e:
-        msg = str(e).split("\n", 1)[0]  # first line only — drop the plan dump + JVM stacktrace
+        msg = str(e).split("\n", 1)[0]  # first line only
         logger.warning(f"Could not load watermarks; tables that need one will be forced to full load: {msg}")
         return {}
 

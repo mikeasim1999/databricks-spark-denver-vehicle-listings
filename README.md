@@ -12,10 +12,6 @@ An end-to-end data engineering pipeline that ingests daily vehicle listings for 
 
 [![CI](https://github.com/mikeasim1999/denver-vehicle-listings/actions/workflows/ci.yml/badge.svg)](https://github.com/mikeasim1999/denver-vehicle-listings/actions/workflows/ci.yml)
 
-## Motivation
-
-After the 2025 tariff announcement, I wanted to see how vehicle prices in the Denver metro area would actually respond — whether list prices climbed, how long cars sat on lots, and whether certain makes or body types were hit harder than others. Rather than rely on national aggregates, I built a pipeline to collect local listing data daily so I could track these shifts firsthand.
-
 ## Overview
 
 This project collects ~50 pages of vehicle listing data daily from a third-party vehicle listings API, landing it in a bronze layer and progressively refining it through silver and gold schemas. The gold layer feeds a Power BI report for market analysis — pricing trends, dealer comparisons, inventory health, and vehicle history insights.

@@ -42,10 +42,12 @@ tables = [
     "daily_listings",
     "dealers",
     "vehicles",
+    "vehicle_listings"
 ]
 keys   = {
     "daily_listings": ["transaction_listing_id"],
     "vehicles": ["vehicle_id"],
+    "vehicle_listings": ["vin"]
 }
 
 # COMMAND ----------
